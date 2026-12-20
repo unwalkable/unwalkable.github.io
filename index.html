@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
+  <title>人人有路｜苗栗行人空間全民監督平台</title>
+  <link rel="stylesheet" href="styles.css">
+  <meta name="description" content="記下苗栗行人走不過去的地方，把同一地點的照片與討論集中成一則事件。">
+  <meta property="og:title" content="人人有路｜苗栗行人空間全民監督平台">
+  <meta property="og:description" content="記下苗栗行人走不過去的地方，把同一地點的照片與討論集中成一則事件。">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_TW">
+  <meta name="theme-color" content="#175840">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <!-- 1. 網站設定 -->
+  <script defer src="config.js"></script>
+  <!-- 2. 地區資料。換縣市時，改這五行的資料夾名稱 -->
+  <script defer src="regions/miaoli/region.js"></script>
+  <script defer src="regions/miaoli/towns.js"></script>
+  <script defer src="regions/miaoli/roads.js"></script>
+  <script defer src="regions/miaoli/photos.js"></script>
+  <script defer src="regions/miaoli/events.js"></script>
+  <!-- 3. 程式，順序不可調換 -->
+  <script defer src="js/geo.js"></script>
+  <script defer src="js/model.js"></script>
+  <script defer src="js/map-base.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/app.js"></script>
+  <script defer src="js/report.js"></script>
+  <script defer src="js/views.js"></script>
+  <script defer src="js/about.js"></script>
+  <script defer src="js/backup.js"></script>
+  <script defer src="js/pages.js"></script>
+  <script defer src="js/start.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到主要內容</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <button id="open-drawer" class="icon-button" type="button" aria-label="開啟選單" aria-haspopup="dialog"></button>
+      <a class="brand" href="#forum" aria-label="人人有路，回到今日論壇">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span><strong>人人有路</strong><small>苗栗行人空間全民監督平台</small></span>
+      </a>
+      <nav class="top-nav" aria-label="論壇與地圖">
+        <a href="#forum" data-top="forum">論壇</a>
+        <a href="#map" data-top="map">地圖</a>
+      </nav>
+      <button id="open-notices" class="icon-button" type="button" aria-label="通知" aria-haspopup="dialog"></button>
+    </div>
+  </header>
+  <main id="main" tabindex="-1"></main>
+  <button id="floating-camera" type="button" aria-label="相機：開啟回報" title="回報 · 長按可移動"></button>
+  <dialog id="drawer" class="drawer" aria-labelledby="drawer-title">
+    <div class="dialog-head"><h2 id="drawer-title">選單</h2><button data-close class="icon-button" type="button" aria-label="關閉選單">×</button></div>
+    <p id="drawer-account" class="muted"></p>
+    <nav id="drawer-nav" aria-label="選單">
+    </nav>
+  </dialog>
+  <dialog id="notices" class="notice-dialog" aria-labelledby="notice-title">
+    <div class="dialog-head"><h2 id="notice-title">通知</h2><button data-close class="icon-button" type="button" aria-label="關閉通知">×</button></div>
+    <p>目前沒有新通知。</p>
+  </dialog>
+  <dialog id="ask" class="ask-dialog" aria-labelledby="ask-text">
+    <p id="ask-text"></p>
+    <div class="form-actions"><button type="button" class="button" data-answer="no">取消</button><button type="button" class="button primary" data-answer="yes">確定</button></div>
+  </dialog>
+  <noscript><p>請開啟瀏覽器的 JavaScript，才能使用這個網站。</p></noscript>
+</body>
+</html>
