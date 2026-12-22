@@ -34,6 +34,9 @@ const Geo = {
       const town=SITE.demo?draft.district:townAt(p);
       if(!town){
         this.position=null;
+        // 縣外的位置不可沿用前一次的座標。
+        draft.coords=null;
+        draft.live=false;
         this.message='這個位置不在'+REGION.fullName+'，請在地圖上點選地點';
         render();
         $('#picker')?.setAttribute('open','');
@@ -53,6 +56,8 @@ const Geo = {
     const fail=()=>{
       if(id!==this.request)return;
       this.message='定位失敗，請手動選點';
+      if(currentView==='report'&&draft)draft.showGeo=true;
+      if(currentView==='forum'&&!SITE.demo){render();return go('map');}
       render();
       $('#picker')?.setAttribute('open','');
     };
@@ -65,14 +70,14 @@ const Geo = {
   },
   controls(){
     const map=currentView==='map';
-    const ref=$(map?'.map-grid':currentView==='forum'?'.location-panel':'#report-form');
-    if(!ref)return;
+    const ref=$(map?'.map-grid':currentView==='report'?'#geo-slot':'.location-panel')||(currentView==='forum'?$('.near-head'):null);
+    if(!ref||(currentView==='forum'&&!SITE.demo))return;
     const p=this.position,focus=map&&eventById();
     const c=Atlas.center||(focus&&this.point(focus))||p||this.origin;
     const status=p?(p.accuracy!=null?'裝置定位 ±'+Math.round(p.accuracy)+' m':'手動選點')+' · '+p.lat.toFixed(6)+', '+p.lon.toFixed(6):'可用裝置定位，或在地圖上點選';
-    ref.insertAdjacentHTML(currentView==='report'?'beforebegin':'afterend',`<div class="panel geo">${map?'<h2>街道地圖</h2>':''}<button class="button primary" id="gps">裝置定位</button>
+    ref.insertAdjacentHTML(currentView==='report'?'afterbegin':'afterend',`<div class="panel geo">${map?'<h2>街道地圖</h2>':''}<button class="button primary" id="gps">裝置定位</button>
       <span role="status" class="meta">${this.message||status}</span>
-      <details id="picker" ${map?'open':''}><summary>${map?'地圖與座標':'在地圖上選位置'}</summary>
+      <details id="picker" ${map||currentView==='report'?'open':''}><summary>${map?'地圖與座標':'在地圖上選位置'}</summary>
       <canvas width="900" height="600" id="atlas" aria-label="街道地圖，點選可設定位置"></canvas><p class="meta" id="legend"></p>
       <button class="button" id="closer">放大</button> <button class="button" id="farther">縮小</button> <button class="button" id="here">回選點</button>
       <details class="advanced"><summary>輸入座標或匯入道路檔</summary>

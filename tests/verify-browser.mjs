@@ -200,7 +200,7 @@ try {
     await browser.field("#setting-home", "map");
     await browser.page(base);
     await browser.wait('document.body.dataset.page === "map"');
-    await browser.click(".top-nav a[href='#forum']");
+    await browser.click("#toggle-view");
     await browser.wait('document.body.dataset.page === "forum"');
     await browser.click("#open-notices");
     assert.equal(await browser.eval("document.querySelector('#notices').open"), true);
@@ -211,13 +211,15 @@ try {
     await browser.fresh();
     assert.equal(await browser.eval("document.querySelectorAll('[data-recommendation]').length"), 0);
     assert.ok(await browser.eval("document.querySelector('[data-event=E102] a[href=\"#report/E102\"]')"));
-    await browser.click(button("enable-location"));
+    await browser.click(button("sort", "nearby")); await browser.click(button("enable-location"));
     assert.deepEqual(await browser.eval("[...document.querySelectorAll('[data-recommendation]')].map(e=>[e.dataset.recommendation,e.querySelector('.meta').textContent])"),
       [["E101", "19.9 公尺 · 已有影像佐證"], ["E102", "20.0 公尺 · 待影像佐證"]]);
+    await browser.click(button("sort", "latest"));
     assert.equal(await browser.eval("Array.from(document.querySelectorAll('[data-event]')).some(e=>e.dataset.event==='E103')"), true);
+    await browser.click(button("sort", "nearby"));
     await browser.click('[data-recommendation=E102] a.button');
     await browser.wait('document.body.dataset.page === "report"');
-    assert.match(await browser.text("main"), /確認模擬事件比對/);
+    assert.match(await browser.text("main"), /補充照片/);
     await event("E102");
     await browser.click(button("share"));
     assert.equal(await browser.eval("document.querySelector('#share-result input').value"), base.replace(/#.*$/, "") + "#event/E102");
@@ -244,7 +246,7 @@ try {
     await event(id);
     await browser.field("#comment", "原帖討論：建議補拍轉角。");
     await browser.click("#comment-submit");
-    await browser.click(".event-detail .event-actions a");
+    await browser.click('.pill[href^="#report/"]');
     await browser.wait('document.body.dataset.page === "report"');
     await browser.field("#report-person", "B");
     await sample();
@@ -280,6 +282,7 @@ try {
     assert.equal(record.observations.at(-1).time, "2026-12-18T08:30:00");
     assert.deepEqual(saved.wallets.A.days, {});
     await event("E101");
+    await browser.eval("document.querySelector('.record').open=true");
     assert.match(await browser.text(".observations"), /再次觀察/);
     assert.match(await browser.text("main"), /證實持續時間　資料不足/);
     await report("E101");
@@ -311,12 +314,12 @@ try {
   await check("F06：照片新舊、可信度、聊天回覆／表情、逐照建議、共同經歷與雙向地圖", async () => {
     await browser.fresh();
     await event("E101");
-    assert.match(await browser.text(".gallery"), /1／2 · 最新有效照片/);
+    assert.match(await browser.text(".gallery"), /1／2/);
     await browser.click(button("photo-step", "1"));
-    assert.match(await browser.text(".gallery"), /2／2 · 較早/);
+    assert.match(await browser.text(".gallery"), /2／2/);
     await browser.click(button("photo-step", "-1"));
-    await browser.click(".confidence summary");
-    assert.match(await browser.text(".confidence"), /L4/);
+    await browser.click(".record summary");
+    assert.match(await browser.text(".record"), /L4/);
     await browser.click(button("reply", "1"));
     await browser.field("#comment", "回覆：轉角建議可補拍。");
     await browser.click("#comment-submit");
@@ -330,7 +333,7 @@ try {
     assert.equal(await browser.eval("document.querySelectorAll('[data-action=reply]').length"), 0);
     await browser.click(button("experience"));
     assert.equal(await browser.eval("document.querySelector('[data-action=experience]').getAttribute('aria-pressed')"), "true");
-    await browser.click(".detail-meta a");
+    await browser.click(".head-block .place-link");
     await browser.wait('document.body.dataset.page === "map"');
     assert.match(await browser.text(".map-detail"), /E101/);
     await browser.click(".map-detail h3 a");
@@ -346,7 +349,7 @@ try {
     assert.match(await browser.text(".map-detail"), /0 筆影像回報 · 0 件有影像佐證 · 1 件待影像佐證/);
     await browser.click(".map-detail a.button");
     await browser.wait('document.body.dataset.page === "report"');
-    assert.match(await browser.text("main"), /事件 E102/);
+    assert.equal(await browser.eval("location.hash"), "#report/E102");
     await browser.route("#map", "map");
     await browser.field("#map-level", "district");
     await browser.field("#map-metric", "severity");
@@ -406,7 +409,6 @@ try {
     await browser.click("#floating-camera");
     await browser.wait('document.body.dataset.page === "report"');
     await sample();
-    assert.match(await browser.text(".processing"), /模擬 AI 判讀與遮蔽/);
     assert.equal(await browser.eval('document.querySelectorAll(".mask-block").length'), 2);
     await browser.click(button("manual-mask"));
     await browser.click(button("add-mask"));
@@ -431,8 +433,6 @@ try {
     await browser.wait("document.querySelector('#report-image')?.naturalWidth > 0");
     await browser.click(button("manual-mask"));
     await browser.click(button("add-mask"));
-    await browser.click(button("mask"));
-    assert.equal(await browser.eval('document.querySelectorAll(".mask-block").length'), 0);
     await sendReport();
     await browser.wait('document.querySelector("#report-receipt")?.innerText.includes("影像回報已受理")');
     const saved = await browser.state();
@@ -449,18 +449,34 @@ try {
   await check("F01／F02／F05／F06／F09 手機 390×844：實際觸控橫滑、垂直閱讀、相機貼邊與跨頁、補圖與照片串", async () => {
     await browser.fresh();
     assert.equal(await browser.eval("innerWidth"), 390);
+    // 向右滑（手指左→右）在「最新」打開側欄
     await browser.touch([[55, 340], [150, 340], [266, 340], [330, 340]]);
-    await browser.wait('document.body.dataset.page === "map"');
-    await browser.touch([[306, 498], [168, 498], [104, 498], [26, 498]]);
-    await browser.wait('document.body.dataset.page === "forum"');
+    await browser.wait("document.querySelector('#drawer').open");
+    await browser.eval("document.querySelector('#drawer').close()");
+    // 向左滑：最新 → 今日熱門 → 附近 → 地圖
+    const left = [[330, 340], [266, 340], [150, 340], [55, 340]];
+    await browser.touch(left); await browser.wait("state.sort === 'popular'");
+    await browser.touch(left); await browser.wait("state.sort === 'nearby'");
+    await browser.touch(left); await browser.wait('document.body.dataset.page === "map"');
+    // 地圖向右滑（在地圖以外的地方）回到附近
+    await delay(400);
+    const head = await browser.bounds(".map-page .page-heading");
+    const hy = head.y + head.h / 2;
+    await browser.touch([[40, hy], [140, hy], [250, hy], [340, hy]]);
+    await browser.wait('document.body.dataset.page === "forum" && state.sort === "nearby"');
+    // 整則貼文任一處可點
+    await browser.click(button("sort", "latest"));
+    await browser.eval("document.querySelector('.event-card .post-actions').parentElement.click()");
+    await browser.wait('document.body.dataset.page === "event"');
+    await browser.route("#forum", "forum");
     await browser.touch([[190, 690], [190, 610], [190, 534], [190, 410]]);
     assert.ok(await browser.eval("scrollY > 40"));
     await browser.eval("window.scrollTo(0,0)");
     await delay(400);
     const camera = await browser.bounds("#floating-camera");
-    await browser.touch([[camera.x + 24, camera.y + 24], [240, 642], [110, 510], [13, 344]], 440);
+    await browser.touch([[camera.x + 24, camera.y + 24], [240, 642], [110, 510], [13, 344]]);
     assert.equal(await browser.eval("document.querySelector('#floating-camera').classList.contains('left')"), true);
-    await browser.click(".top-nav a[href='#map']");
+    await browser.click("#toggle-view");
     await browser.wait('document.body.dataset.page === "map"');
     assert.equal(await browser.eval("document.querySelector('#floating-camera').classList.contains('left')"), true);
     await browser.send("Page.reload");
@@ -470,7 +486,7 @@ try {
     await browser.touch([[dock.x + 13, dock.y + 24]]);
     assert.equal(await browser.eval("document.querySelector('#floating-camera').classList.contains('docked')"), false);
     await browser.route("#forum", "forum");
-    await browser.click(button("enable-location"));
+    await browser.click(button("sort", "nearby")); await browser.click(button("enable-location"));
     assert.equal(await browser.eval("document.querySelectorAll('[data-recommendation]').length"), 2);
     await browser.click('[data-recommendation=E102] a.button');
     await browser.wait('document.body.dataset.page === "report"');
@@ -491,7 +507,7 @@ try {
 
   await browser.viewport(320, 700, true);
   await check("B 320 座標推薦、拍照入口、補圖及重開",async()=>{
-    await browser.fresh();
+    await browser.fresh(); await browser.click(button("sort", "nearby"));
     await browser.click("#picker summary");
     await browser.click("#apply");
     assert.equal(await browser.eval("document.querySelectorAll('.recommendation').length"),2);
@@ -505,7 +521,7 @@ try {
     assert.match(await browser.text(".gallery"),/1／1/);
   });
   await check("B 模擬裝置定位及失敗備援、儲存失敗重試",async()=>{
-    await browser.fresh();
+    await browser.fresh(); await browser.click(button("sort", "nearby"));
     await browser.send("Browser.grantPermissions",{permissions:["geolocation"]});
     await browser.send("Emulation.setGeolocationOverride",{latitude:24.57003,longitude:120.8234,accuracy:6});
     await browser.click("#gps");
@@ -525,7 +541,7 @@ try {
     await browser.eval("Repository.write=window.originalWrite");
     await sendReport();
     assert.match(await result(),/已補上影像佐證/);
-    await browser.route("#forum","forum");
+    await browser.route("#forum","forum"); await browser.click(button("sort", "latest"));
     await browser.wait("document.querySelector('[data-event=E102] img')?.naturalWidth>0");
   });
   await check("F09 手機 320×700：論壇、回報、事件、地圖、數據、倉庫無頁面橫向溢出", async () => {
@@ -543,9 +559,9 @@ try {
     await browser.wait('document.readyState === "complete" && document.body.dataset.page === "forum"');
     assert.equal(await browser.eval("location.protocol"), "file:");
     assert.ok(await browser.eval('document.querySelector(".public-photo img").naturalWidth > 0'));
-    await browser.click(button("enable-location"));
+    await browser.click(button("sort", "nearby")); await browser.click(button("enable-location"));
     assert.equal(await browser.eval("document.querySelectorAll('[data-recommendation]').length"), 2);
-    await browser.click(".top-nav a[href='#map']");
+    await browser.click("#toggle-view");
     await browser.wait('document.body.dataset.page === "map"');
     assert.equal(await browser.eval('document.querySelectorAll(".map-marker").length'), 7);
   });

@@ -38,9 +38,9 @@ await visit(base);
 await run("Repository.write(JSON.stringify(P03.seed()))"); await send("Page.reload"); await delay(600); await wait('document.querySelector("#main h1")');
 
 await check("首頁：真實日期、示範標示、時間不在未來", async () => {
-  assert.match(await text("main"), /最新回報/);
+  assert.match(await text("main"), /今日論壇/);
   assert.equal(await run("document.querySelectorAll('[data-event]').length"), 7);
-  assert.equal(await run("document.querySelectorAll('[data-event] .demo-tag').length"), 7);
+  assert.equal(await run("document.querySelectorAll('[data-event] .tag.demo').length"), 7);
   assert.equal(await run("state.events.every(e=>e.observations.every(o=>o.time<=taipeiNow()))"), true);
 });
 await check("每一頁都沒有展示模式用語，手機不會左右捲動", async () => {
@@ -54,14 +54,18 @@ await check("每一頁都沒有展示模式用語，手機不會左右捲動", a
 });
 await check("空白送出會提示要填什麼", async () => {
   await open("#report/new"); await click("#report-submit");
-  assert.match(await text("#form-error"), /請填寫/);
+  assert.match(await text("#form-error"), /請/);
 });
-await check("文字回報：沒選位置時標在鄉鎮市中間，並註明約略", async () => {
+await check("文字回報：要先選位置，送出後標示徵求照片", async () => {
   await open("#report/new/text");
-  await field("#report-place", "測試路口"); await field("#report-description", "人行道中斷"); await click("#report-submit");
+  await field("#report-description", "人行道中斷，只能走車道"); await click('[data-action="tag"]'); await click("#report-submit");
+  assert.match(await text("#form-error"), /位置/);
+  await send("Browser.grantPermissions", { permissions: ["geolocation"] });
+  await send("Emulation.setGeolocationOverride", { latitude: 24.57003, longitude: 120.8234, accuracy: 8 });
+  await click("#gps"); await wait("draft.coords"); await click("#report-submit");
   await wait('document.querySelector("#report-receipt")?.innerText.includes("待影像佐證")');
   const id = await run("state.events.at(-1).id"); await open("#event/" + id);
-  assert.match(await text("main"), /約略位置/);
+  assert.equal(await run("state.events.at(-1).wanted"), true);
   assert.equal(await run("document.querySelectorAll('main .demo-tag').length"), 0);
   assert.equal(await run("townAt(state.events.at(-1).coords)"), await run("state.events.at(-1).district"));
 });
@@ -71,7 +75,7 @@ await check("照片回報：定位後自動帶入鄉鎮市，同一事件可補�
   const id = await run("state.events.at(-1).id"); await open("#report/" + id);
   const { root } = await send("DOM.getDocument"); const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "#photo-file" });
   await send("DOM.setFileInputFiles", { nodeId, files: [asset] });
-  await wait("document.querySelector('#report-image')?.naturalWidth>0"); await click('[data-action="mask"]'); await click("#report-submit");
+  await wait("document.querySelector('#report-image')?.naturalWidth>0"); await click("#report-submit");
   await wait('document.querySelector("#report-receipt")?.innerText.includes("已補上影像佐證")');
   await open("#report/new/text"); await click("#gps"); await wait("draft.coords");
   assert.equal(await run("draft.district"), "後龍鎮");

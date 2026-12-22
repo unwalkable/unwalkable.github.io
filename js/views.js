@@ -96,7 +96,7 @@ function renderMap() {
       aria-label="${escapeHtml(label)}" aria-pressed="${selected?.key === group.key}">${text}</button>`;
   }).join("");
   return `<section class="map-page">
-    ${pageHeading(REGION.name + "行人熱點", "點選事件，下方街道地圖會移到該處", '<a class="button" href="#forum">回論壇</a>')}
+    ${pageHeading(REGION.name + "行人熱點", "點選事件，下方街道地圖會移到該處")}
     <details class="panel filter-panel"><summary>篩選條件</summary><div class="map-filters">
       <label>鄉鎮市<select id="map-district" data-map="district">${options([["", "全部"], ...P03.districts], mapFilter.district)}</select></label>
       <label>問題類型<select id="map-category" data-map="category">${options([["", "全部"], ...P03.categories], mapFilter.category)}</select></label>
@@ -290,3 +290,41 @@ function renderWarehouse() {
     <div class="warehouse-content">${contents[warehouseTab]()}</div>
   </section>`;
 }
+
+// 窄螢幕時點位會疊在一起，點到的會是另一個事件。這裡把太近的點位推開，
+// 讓每個點位至少有自己的一塊可點範圍（點位位置只做顯示上的微調）。
+function spreadMarkers() {
+  const layer = $(".marker-layer");
+  if (!layer) return;
+  const markers = $$(".map-marker", layer);
+  const box = layer.getBoundingClientRect();
+  if (!box.width) return;
+  const spots = markers.map(marker => {
+    marker.style.marginLeft = marker.style.marginTop = "0px";
+    return { marker, x: parseFloat(marker.style.left) / 100 * box.width, y: parseFloat(marker.style.top) / 100 * box.height, dx: 0, dy: 0 };
+  });
+  const gap = (markers[0]?.offsetWidth || 32) + 4;
+  for (let round = 0; round < 40; round++) {
+    let moved = false;
+    for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++) {
+      const a = spots[i], b = spots[j];
+      let vx = (b.x + b.dx) - (a.x + a.dx), vy = (b.y + b.dy) - (a.y + a.dy);
+      let d = Math.hypot(vx, vy);
+      if (d >= gap) continue;
+      if (d < .01) { vx = 0; vy = 1; d = 1; }
+      const push = (gap - d) / 2 + .5;
+      a.dx -= vx / d * push; a.dy -= vy / d * push;
+      b.dx += vx / d * push; b.dy += vy / d * push;
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  const half = gap / 2;
+  for (const spot of spots) {
+    const x = Math.min(box.width - half, Math.max(half, spot.x + spot.dx));
+    const y = Math.min(box.height - half, Math.max(half, spot.y + spot.dy));
+    spot.marker.style.marginLeft = (x - spot.x).toFixed(1) + "px";
+    spot.marker.style.marginTop = (y - spot.y).toFixed(1) + "px";
+  }
+}
+window.addEventListener("resize", () => { if (currentView === "map") spreadMarkers(); });

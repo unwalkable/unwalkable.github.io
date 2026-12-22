@@ -12,6 +12,30 @@ const P03 = (() => {
     "攤販及商家占用", "雜物阻礙", "無障礙設施問題", "其他"
   ];
   const districts = window.TOWNS.map(area => area.name);
+  // 預設標籤：前面是問題，後面是地點類型。使用者可另外新增；推薦依這台裝置的使用次數排序。
+  const tagCategory = {
+    "沒有人行道": "人行道未設置", "人行道中斷": "人行道中斷", "人行道太窄": "人行道淨寬不足",
+    "機車占用": "車輛停放占用", "汽車占用": "車輛停放占用", "攤販占用": "攤販及商家占用", "商家占用": "攤販及商家占用",
+    "雜物": "雜物阻礙", "無障礙": "無障礙設施問題"
+  };
+  const baseTags = ["機車占用", "人行道中斷", "人行道太窄", "攤販占用", "雜物", "沒有人行道", "無障礙", "騎樓", "路口", "轉角"];
+  const categoryTag = Object.fromEntries(Object.entries(tagCategory).map(([tag, category]) => [category, tag]).reverse());
+  function tagsOf(event) {
+    if (event.tags?.length) return event.tags;
+    const tags = [categoryTag[event.category] || "其他"];
+    if (/騎樓/.test(event.place + event.title)) tags.push("騎樓");
+    if (/路口/.test(event.place)) tags.push("路口");
+    if (/轉角/.test(event.place)) tags.push("轉角");
+    return tags;
+  }
+  function categoryOf(tags) {
+    return tags.map(tag => tagCategory[tag]).find(Boolean) || "其他";
+  }
+  function suggestedTags(state) {
+    const count = new Map(baseTags.map((tag, index) => [tag, -index / 100]));
+    for (const event of state.events) for (const tag of tagsOf(event)) count.set(tag, (count.get(tag) || 0) + 1);
+    return [...count].sort((a, b) => b[1] - a[1]).map(([tag]) => tag);
+  }
   const location = REGION.centerName;
   const series = [
     { id: "street", name: "街道夥伴", box: "街道寶箱", items: [
@@ -59,7 +83,7 @@ const P03 = (() => {
     const wallet = () => ({ boxes: [], items: {}, points: 0, days: {}, draws: 0 });
     return {
       events, nextId: Math.max(100, ...events.map(event => Number(event.id.slice(1)))) + 1, person: "A", time: date + "T08:10:00",
-      locationEnabled: false, home: "forum", camera: null, sort: SITE.demo ? "popular" : "latest", scenario: "normal", pendingReviews: [],
+      locationEnabled: false, home: "forum", camera: null, sort: "latest", scenario: "normal", pendingReviews: [],
       wallets: SITE.demo ? {
         A: { boxes: ["street", "travel"], items: { "street-4": 2 }, points: 120, days: {}, draws: 0 },
         B: { boxes: ["travel"], items: {}, points: 50, days: {}, draws: 0 }
@@ -83,7 +107,8 @@ const P03 = (() => {
   }
 
   function nearby(events) {
-    return events.filter(event => distance(event) <= 20 + 1e-8)
+    // 只有大概位置（鄉鎮中心）的回報不能拿來算 20 公尺。
+    return events.filter(event => !event.approx && distance(event) <= 20 + 1e-8)
       .sort((first, second) => distance(first) - distance(second));
   }
 
@@ -173,11 +198,15 @@ const P03 = (() => {
     const record = event || eventRecord({
       id: "E" + state.nextId++, title: description.trim().slice(0, 27),
       description: description.trim(), place: place.trim(), district, category, author: person,
-      coords: input.coords || null, approx: input.approx || undefined, created: time, x: reference.x, y: reference.y, mapX: onMap?.x ?? reference.mapX, mapY: onMap?.y ?? reference.mapY,
+      coords: input.coords || null, approx: input.approx || undefined, created: time, tags: input.tags?.length ? input.tags.slice(0, 5) : undefined, wanted: input.wanted || undefined, hint: input.hint || undefined, x: reference.x, y: reference.y, mapX: onMap?.x ?? reference.mapX, mapY: onMap?.y ?? reference.mapY,
       severity: null
     });
     record.observations.push({ person, time, acceptedAt, photo, image: input.image,
       sampleMasks: input.image ? undefined : input.masks, kind, note: description.trim() });
+    for (const extra of input.extras || []) {
+      if (state.events.some(entry => entry.observations.some(row => row.photo === extra.photo))) continue;
+      record.observations.push({ person, time, acceptedAt, photo: extra.photo, image: extra.image, kind: "extra" });
+    }
     if (!event) state.events.push(record);
     const reward = kind === "first" ? award(state, person, acceptedAt) :
       kind === "repeat" ? "再次觀察無獎勵，今日合格回報序次不變" : "文字回報無獎勵";
@@ -200,5 +229,6 @@ const P03 = (() => {
   }
 
   return { version, date, start, people, categories, districts, location, series, odds, rarity,
-    seed, stamp, shift, photos, metrics, distance, nearby, lastAccepted, review, openBox };
+    seed, stamp, shift, photos, metrics, distance, nearby, lastAccepted, review, openBox,
+    baseTags, tagsOf, categoryOf, suggestedTags };
 })();
