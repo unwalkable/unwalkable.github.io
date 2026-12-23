@@ -12,59 +12,22 @@ function changePhoto(delta) {
   redrawFocus('[data-action="photo-step"][data-value="' + delta + '"]:not(:disabled)');
 }
 
-async function resetScene() {
-  const preset = $("#seed-choice").value;
-  if (!await ask("重設後會清除這個瀏覽器的新回報與留言。", "重設")) return;
-  Geo.clear();
-  state = P03.seed();
-  state.scenario = preset;
-  const progress = { fifth: [4, 0], sixth: [5, 0], "cap-near": [24, 950], cap: [25, 1000] }[preset];
-  if (progress) state.wallets.A.days[P03.date] = { count: progress[0], points: progress[1] };
-  mapFilter = { district: "", category: "", period: "all", metric: "count", level: "event", pending: true };
-  mapSelection = "";
-  compare = [...REGION.compare];
-  warehouseTab = "items";
-  openedItem = null;
-  marketNote = "";
-  draft = null;
-  previousReceipt = null;
-  if(!await save()) return;
-  render();
-  syncCamera();
-  $("#settings-result").textContent = "已重設示範情境。";
-}
-
+// 記下遮蔽位置：x、y 是照片上的百分比，display 是畫面預覽用的位置
 function addMask(event) {
-  const stage = $("#photo-stage");
+  const rect = $("#photo-stage").getBoundingClientRect();
   const image = $("#report-image");
-  const rect = stage.getBoundingClientRect();
-  let bounds = rect;
-  if (draft.uploadFile && image.naturalWidth) {
-    const scale = Math.min(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
-    const width = image.naturalWidth * scale;
-    const height = image.naturalHeight * scale;
-    bounds = { width, height, left: rect.left + (rect.width - width) / 2, top: rect.top + (rect.height - height) / 2 };
-  }
-  const x = event.detail ? (event.clientX - bounds.left) / bounds.width * 100 : 50;
-  const y = event.detail ? (event.clientY - bounds.top) / bounds.height * 100 : 50;
+  if (!image.naturalWidth) return;
+  const scale = Math.min(rect.width / image.naturalWidth, rect.height / image.naturalHeight);
+  const width = image.naturalWidth * scale, height = image.naturalHeight * scale;
+  const left = (rect.width - width) / 2, top = (rect.height - height) / 2;
+  const x = event.detail ? (event.clientX - rect.left - left) / width * 100 : 50;
+  const y = event.detail ? (event.clientY - rect.top - top) / height * 100 : 50;
   if (x < 0 || y < 0 || x > 100 || y > 100) return;
-  draft.masks.push({ x, y });
-  if (draft.uploadFile) {
-    draft.masks.at(-1).display = {
-      x: (bounds.left - rect.left + x * bounds.width / 100) / rect.width * 100,
-      y: (bounds.top - rect.top + y * bounds.height / 100) / rect.height * 100,
-      width: 10 * bounds.width / rect.width,
-      height: 12 * bounds.height / rect.height
-    };
-  }
+  draft.shots[draft.current].masks.push({ x, y, display: {
+    x: (left + (x - 5) * width / 100) / rect.width * 100, y: (top + (y - 6) * height / 100) / rect.height * 100,
+    width: 10 * width / rect.width, height: 12 * height / rect.height
+  } });
   redrawFocus('[data-action="add-mask"]');
-}
-
-async function setPerson(value) {
-  if (!P03.people[value]) return;
-  state.person = value;
-  openedItem = null;
-  await save();
 }
 
 function shareLink() {
@@ -73,7 +36,7 @@ function shareLink() {
   display.hidden = false;
   display.replaceChildren();
   const label = document.createElement("label");
-  label.textContent = eventById().demo ? "事件連結" : "事件連結（這則回報只有這台裝置看得到）";
+  label.textContent = "事件連結（這則回報只有這台裝置看得到）";
   const input = document.createElement("input");
   input.value = url;
   input.readOnly = true;
@@ -89,12 +52,11 @@ async function action(event) {
   const key = button.dataset.action;
   const value = button.dataset.value;
   switch (key) {
-    case "enable-location":
     case "disable-location":
       Geo.clear();
-      state.locationEnabled = key === "enable-location";
+      state.locationEnabled = false;
       await save();
-      redrawFocus('[data-action="' + (state.locationEnabled ? "disable-location" : "enable-location") + '"]');
+      render();
       break;
     case "sort":
       state.sort = value;
@@ -138,43 +100,15 @@ async function action(event) {
     case "share":
       shareLink();
       break;
-    case "report-kind":
-      discardUpload();
-      draft.kind = value;
-      draft.photo = "";
-      draft.masks = [];
-      draft.mask = false;
-      draft.manual = false;
-      draft.error = "";
-      previousReceipt = null;
-      render();
-      break;
-    case "sample":
-    case "duplicate-photo":
-      if (!draft.busy) useSample(key === "duplicate-photo");
-      break;
-    case "report-location":
-      draft.coords=eventById(draft.eventId)?Geo.point(eventById(draft.eventId)):null;
-      draft.place = eventById(draft.eventId)?.place || P03.location + "・出口轉角";
-      draft.district = eventById(draft.eventId)?.district || P03.districts[0];
-      draft.selectEvent = "";
-      render();
-      break;
-    case "mask":
-      draft.mask = !draft.mask;
-      draft.manual = false;
-      redrawFocus('[data-action="mask"]');
-      break;
     case "manual-mask":
       draft.manual = !draft.manual;
-      if (draft.manual) draft.mask = true;
       redrawFocus(draft.manual ? '[data-action="add-mask"]' : '[data-action="manual-mask"]');
       break;
     case "add-mask":
       addMask(event);
       break;
     case "undo-mask":
-      draft.masks.pop();
+      draft.shots[draft.current].masks.pop();
       redrawFocus('[data-action="manual-mask"]');
       break;
     case "tag": {
@@ -196,10 +130,15 @@ async function action(event) {
       redrawFocus('[data-action="tag-open"]');
       break;
     }
-    case "ai-fill":
-      draft.description = (draft.tags.length ? draft.tags.join("、") : "通行受阻") + "，行人難以通過。";
+    case "fill-template": {
+      // 依標籤帶入一句話；已經寫的內容保留
+      if (!draft.tags.length) { draft.error = "先選標籤，才能套用範本。"; render(); break; }
+      const line = draft.tags.join("、") + "，行人難以通過。";
+      if (!draft.description.includes(line)) draft.description = (draft.description.trim() + "\n" + line).trim().slice(0, 240);
+      draft.error = "";
       redrawFocus("#report-description");
       break;
+    }
     case "toggle-geo":
       draft.showGeo = !draft.showGeo;
       redrawFocus('[data-action="toggle-geo"]');
@@ -223,21 +162,18 @@ async function action(event) {
       draft.selectEvent = "";
       redrawFocus("#report-submit");
       break;
+    case "show-photo":
+      draft.current = Number(value);
+      draft.manual = false;
+      redrawFocus('[data-action="show-photo"][aria-pressed="true"]');
+      break;
     case "remove-photo":
-      URL.revokeObjectURL(draft.more[Number(value)]?.url || "");
-      draft.more.splice(Number(value), 1);
+      URL.revokeObjectURL(draft.shots[draft.current].url);
+      draft.shots.splice(draft.current, 1);
+      draft.current = Math.max(0, draft.current - 1);
+      draft.manual = false;
       render();
       break;
-    case "remove-main": {
-      if (draft.uploadUrl) URL.revokeObjectURL(draft.uploadUrl);
-      const next = draft.more.shift();
-      draft.uploadFile = next?.file || null;
-      draft.uploadUrl = next?.url || "";
-      draft.photo = "";
-      draft.masks = []; draft.mask = false; draft.manual = false;
-      render();
-      break;
-    }
     case "new-report":
       draft = makeDraft("", "photo");
       previousReceipt = null;
@@ -245,12 +181,12 @@ async function action(event) {
       break;
     case "map-marker":
       mapSelection = value;
-      if (eventById(value)) Atlas.center = Geo.point(eventById(value));
+      if (eventById(value)) Atlas.show(Geo.point(eventById(value)));
+      else Atlas.show([...COUNTIES, ...TOWNS].find(area => area.name === value), mapFilter.level === "city" ? 10 : 13);
       redrawFocus('.map-marker[aria-pressed="true"]');
       break;
     case "warehouse-tab":
       warehouseTab = value;
-      marketNote = "";
       redrawFocus('[data-action="warehouse-tab"][aria-pressed="true"]');
       break;
     case "open-box": {
@@ -262,19 +198,6 @@ async function action(event) {
       }
       break;
     }
-    case "box-market":
-      warehouseTab = "market";
-      render();
-      break;
-    case "market-entry": {
-      const entry = marketEntries[value];
-      marketNote = entry.label + "展示・" + entry.title + "・" + entry.detail + "。交易尚未開放。";
-      redrawFocus('[data-action="market-entry"][data-value="' + value + '"]');
-      break;
-    }
-    case "reset":
-      resetScene();
-      break;
   }
 }
 
@@ -297,45 +220,6 @@ async function fieldChange(event) {
       state.home = field.value;
       await save();
       break;
-    case "setting-person":
-      await setPerson(field.value);
-      render();
-      break;
-    case "setting-time":
-      if (field.value) {
-        state.time = field.value.length === 16 ? field.value + ":00" : field.value;
-        await save();
-      }
-      break;
-    case "setting-location":
-      Geo.clear();
-      state.locationEnabled = field.checked;
-      await save();
-      break;
-    case "report-person":
-      await setPerson(field.value);
-      draft.time = draft.live ? taipeiNow() : state.time;
-      draft.receivedAt = draft.time;
-      render();
-      break;
-    case "report-preset":
-      if (field.value) applyReportPreset(field.value);
-      break;
-    case "report-district":
-      updateDraftFrom(field);
-      draft.selectEvent = "";
-      redrawFocus("#" + field.id);
-      break;
-    case "match-event": {
-      updateDraftFrom(field);
-      const existing = eventById(field.value);
-      if (existing) {
-        draft.category = existing.category;
-        draft.place = existing.place;
-      }
-      redrawFocus("#match-event");
-      break;
-    }
     case "camera-file":
     case "photo-file": {
       const files = [...field.files];
@@ -370,7 +254,7 @@ async function formSubmit(event) {
       eventRecord.comments.push({ id: max + 1, person: state.person, body, replyTo: replyId, reactions: [] });
       replyId = null;
     } else {
-      const photo = P03.photos(eventRecord)[photoIndex].photo;
+      const photo = P03.photos(eventRecord)[photoIndex]?.photo || "none";
       (eventRecord.suggestions[photo] ??= []).push({ person: state.person, body });
     }
     if(await save()) redrawFocus("#comment");
@@ -470,8 +354,7 @@ for (const [key, extra] of [["photo", { capture: "environment" }], ["album", { m
 function startReport(kind) {
   if (currentView === "report") { discardUpload(); previousReceipt = null; }
   if (kind === "text") { pendingDraft = makeDraft("", "text"); if (currentView === "report") currentView = ""; return go("report", "new", "text"); }
-  if (!state.locationEnabled && !Geo.position) Locator.nudge();
-  if (SITE.demo) { pendingDraft = makeDraft("", kind === "album" ? "album" : ""); if (currentView === "report") currentView = ""; return go("report", "new", kind === "album" ? "album" : ""); }
+  if (!Geo.position) Locator.nudge();
   pickers[kind].click();
 }
 
@@ -554,11 +437,10 @@ const Locator = (() => {
   button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/><circle cx="12" cy="12" r="7.5"/></svg><span class="locate-tip">開啟定位，看附近回報</span>';
   document.body.append(button);
   let timer = 0;
-  const has = () => state?.locationEnabled || Geo.position;
+  const has = () => Geo.position;
   const hide = () => { button.hidden = true; button.classList.remove("pulse", "tip"); };
   button.addEventListener("click", () => {
     hide();
-    if (SITE.demo) { Geo.clear(); state.locationEnabled = true; save(); render(); return; }
     Geo.locate();
   });
   return {
@@ -873,7 +755,7 @@ window.addEventListener("hashchange", () => {
   if (currentView === "report" && pendingDraft !== draft && (view !== "report" || currentId !== id || currentMode !== mode)) discardUpload();
   if (view === "map" && id) {
     mapSelection = "";
-    if(eventById(id)) Atlas.center=Geo.point(eventById(id));
+    if(eventById(id)) Atlas.show(Geo.point(eventById(id)));
     if (id !== currentId) mapFilter = { district: "", category: "", period: "all", metric: "count", level: "event", pending: true };
   }
   if(state) displayRoute(true);
@@ -887,10 +769,11 @@ Repository.open().then(data=>{
   syncCamera();
   awakenCamera();
   document.body.inert=false;
-  if (!SITE.demo && navigator.permissions?.query) navigator.permissions.query({ name: "geolocation" })
+  if (navigator.permissions?.query) navigator.permissions.query({ name: "geolocation" })
     .then(status => status.state === "granted" ? Geo.locate() : Locator.show()).catch(() => Locator.show());
   else Locator.show();
-}).catch(()=>{
+}).catch(error=>{
+  console.error(error);
   document.body.inert=false;
   document.body.textContent='無法開啟這台裝置上的資料。請關閉無痕模式或其他分頁，確認空間足夠後重新整理。';
 });

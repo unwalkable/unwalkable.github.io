@@ -1,10 +1,7 @@
 "use strict";
 
-// 展示模式與一般模式用不同文字時使用。
-const say = (normal, demo) => SITE.demo ? demo : normal;
-const who = id => SITE.demo ? "匿名觀察者 " + id : id === "A" ? "我" : "示範觀察者";
-const initial = id => SITE.demo ? id : id === "A" ? "我" : "示";
-const demoTag = event => event.demo && !SITE.demo ? '<span class="status demo-tag">示範</span>' : "";
+const who = () => "我";
+const initial = () => "我";
 const $ = (selector, parent = document) => parent.querySelector(selector);
 const $$ = (selector, parent = document) => Array.from(parent.querySelectorAll(selector));
 let storageError=false;
@@ -17,7 +14,7 @@ let photoIndex = 0;
 let replyId = null;
 let warehouseTab = "items";
 let openedItem = null;
-let mapFilter = { district: "", category: "", period: "all", metric: "count", level: "event", pending: true };
+let mapFilter = { district: "", category: "", period: "all", metric: "count", level: "city", pending: true };
 let compare = [...REGION.compare];
 let previousReceipt = null;
 let draft = null;
@@ -119,13 +116,8 @@ function countsOf(event) {
 
 function photoHtml(row, extraClass = "") {
   if (!row?.photo) return "";
-  const sample = !row.image;
-  const photo = sample ? window.PHOTOS.of(row.photo) : null;
-  const src = sample ? photo.src : row.image;
-  return `<div class="public-photo ${extraClass} ${sample ? "sample" : "user-image"}">
-    <img src="${escapeHtml(src)}" alt="${sample ? photo.place + "實景，作為示意" : "使用者拍攝的照片"}" draggable="false">
-    ${sample ? (row.sampleMasks || []).map(mask => `<i class="mask-block" aria-hidden="true" style="left:${Number(mask.x)}%;top:${Number(mask.y)}%;width:10%;height:12%"></i>`).join("") : ""}
-    <span class="photo-credit">${sample ? "實景示意 · " + escapeHtml(photo.author) + " " + photo.year + " · " + photo.license : "使用者照片"}</span></div>`;
+  return `<div class="public-photo ${extraClass} user-image">
+    <img src="${escapeHtml(row.image)}" alt="使用者拍攝的照片" draggable="false"></div>`;
 }
 
 function linkFor(view, id = "", mode = "") {
@@ -140,7 +132,7 @@ function go(view, id = "", mode = "") {
 
 function displayRoute(scroll = false) {
   const [wanted, id = "", mode = ""] = location.hash.slice(1).split("/");
-  if (!SITE.demo) state.time = taipeiNow();
+  state.time = taipeiNow();
   const view = hasPage(wanted) ? wanted : hasPage(state.home) ? state.home : "forum";
   if (view === "event" && !eventById(id)) {
     go("forum");
@@ -178,7 +170,7 @@ function render() {
     $(".toggle-text", toggle).textContent = toMap ? "地圖" : "論壇";
     toggle.setAttribute("aria-label", toMap ? "切換至地圖" : "切換至今日論壇");
   }
-  $("#drawer-account").textContent = say("資料存在這台裝置", P03.people[state.person] + "・本機示範帳號");
+  $("#drawer-account").textContent = "資料存在這台裝置";
   $("#main").innerHTML = PAGES.find(page => page.id === currentView).render();
   const tabsBar = $("#feed-tabs");
   tabsBar.hidden = currentView !== "forum";
@@ -200,10 +192,9 @@ function render() {
 }
 
 function recommendations() {
-  // 附近分頁：沒開定位時只放一顆示範用按鈕（一般模式改用右下定位鈕）。
-  if (!state.locationEnabled) return say("", `<div class="location-panel">${btn("示範定位", "enable-location", "", "small primary")}</div>`);
+  if (!Geo.position) return "";
   const visible = P03.nearby(state.events);
-  return `<div class="near-head"><span>${Geo.position ? "依你的位置" : "模擬定位"} · 20 公尺內 ${visible.length} 則</span>${btn("關閉定位", "disable-location", "", "quiet small")}</div>
+  return `<div class="near-head"><span>依你的位置 · 20 公尺內 ${visible.length} 則</span>${btn("關閉定位", "disable-location", "", "quiet small")}</div>
     <div class="recommendations" hidden>${visible.map(event => `<div class="recommendation" data-recommendation="${event.id}">
       <div><a href="#event/${event.id}">${escapeHtml(event.title)}</a><div class="meta">${P03.distance(event).toFixed(1)} 公尺 · ${statusOf(event).label}</div></div>
       <a class="button small" href="#report/${event.id}">補充照片</a></div>`).join("")}</div>`;
@@ -228,7 +219,7 @@ function shortPlace(event) {
 }
 
 function tagChips(event) {
-  return `<div class="tag-row">${event.demo && !SITE.demo ? '<span class="tag demo">示範</span>' : ""}${event.wanted ? '<span class="tag demo">徵求照片</span>' : ""}${P03.tagsOf(event).slice(0, 4).map(tag => `<span class="tag">#${escapeHtml(tag)}</span>`).join("")}</div>`;
+  return `<div class="tag-row">${event.wanted ? '<span class="tag wanted">徵求照片</span>' : ""}${P03.tagsOf(event).slice(0, 4).map(tag => `<span class="tag">#${escapeHtml(tag)}</span>`).join("")}</div>`;
 }
 
 // 論壇留言框：最熱門與最新兩則輪流顯示（同一則就只顯示一則）。
@@ -250,7 +241,7 @@ function eventCard(event) {
   return `<article class="event-card" data-event="${event.id}">
     <span class="avatar" aria-hidden="true">${initial(event.author)}</span>
     <div class="post-body">
-      <div class="post-head"><strong>${who(event.author)}</strong><span class="meta">${say(shortTime(latest?.time || event.created), timeLabel(latest?.time || event.created))} · ${shortPlace(event)}</span></div>
+      <div class="post-head"><strong>${who(event.author)}</strong><span class="meta">${shortTime(latest?.time || event.created)} · ${shortPlace(event)}</span></div>
       <h2><a href="#event/${event.id}">${escapeHtml(event.title)}</a></h2>
       ${tagChips(event)}
       ${latest ? `<a class="photo-link" href="#event/${event.id}" aria-label="查看 ${escapeHtml(event.title)} 的 ${shots.length} 張照片">${photoHtml(latest, "feed-photo")}
@@ -275,26 +266,21 @@ function feedTabs(sort = state.sort) {
 }
 
 function renderForum(sort = state.sort) {
-  const all = state.events.filter(event => !SITE.demo || event.created.slice(0, 10) === state.time.slice(0, 10)
-    || event.observations.some(row => row.time.slice(0, 10) === state.time.slice(0, 10)));
   const latest = event => event.observations.reduce((time, row) => row.time > time ? row.time : time, event.created);
-  let feed = [...all];
-  if (sort === "nearby") feed = state.locationEnabled ? P03.nearby(feed) : [];
+  let feed = [...state.events];
+  if (sort === "nearby") feed = P03.nearby(feed);
   else feed.sort((a, b) => latest(b).localeCompare(latest(a)) || a.id.localeCompare(b.id));
-  // 今日熱門的正式算法還沒定，先用共同經歷＋留言＋觀察數排序，畫面上標示「模擬」。
+  // 熱門：共同經歷＋留言＋回報數
   if (sort === "popular") feed.sort((a, b) =>
     (b.experiences.length + b.comments.length + b.observations.length) -
     (a.experiences.length + a.comments.length + a.observations.length));
-  const shown = new Set(all);
-  const earlier = sort === "nearby" ? [] : state.events.filter(event => !shown.has(event)).sort((a, b) => latest(b).localeCompare(latest(a))).slice(0, 6);
   return `<section class="feed-column" aria-labelledby="forum-title">
     <h1 id="forum-title" class="visually-hidden">今日論壇</h1>
-    ${sort === "popular" ? '<p class="meta feed-note">熱門排序為示範模擬，正式算法尚未定案</p>' : ""}
+    ${sort === "popular" ? '<p class="meta feed-note">依共同經歷、留言和回報數排序</p>' : ""}
     ${sort === "nearby" ? recommendations() : ""}
     <div class="feed">${feed.map(eventCard).join("") ||
-      `<p class="empty">${sort === "nearby" && !state.locationEnabled ? say("按右下的定位鈕開啟定位，就能看附近的回報。", "開啟模擬定位後可查看附近事件。") : say("目前沒有回報。", "今天還沒有符合條件的事件。")}</p>`}</div>
-    ${earlier.length ? `<h2 class="earlier">更早的回報</h2><div class="feed">${earlier.map(eventCard).join("")}</div>` : ""}
-    <p class="meta feed-foot">${say("標示「示範」的是虛構例子 · ", "")}照片與道路為授權素材，<a href="#about">查看來源</a></p>
+      (sort === "nearby" ? `<p class="empty">${Geo.position ? "附近 20 公尺內還沒有回報。" : "按右下的定位鈕開啟定位，就能看附近的回報。"}</p>`
+        : `<div class="empty"><p>還沒有回報。走路遇到過不去的地方，拍張照記下來。</p><a class="button primary" href="#report/new">我要回報</a></div>`)}</div>
   </section>`;
 }
 
@@ -317,8 +303,7 @@ const ICON_REPLY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 5.
 
 function thumbFor(row) {
   if (!row?.photo) return "";
-  const src = row.image || window.PHOTOS.of(row.photo).src;
-  return `<img class="c-thumb" src="${escapeHtml(src)}" alt="${row.image ? "使用者照片" : "實景示意照片"}" loading="lazy">`;
+  return `<img class="c-thumb" src="${escapeHtml(row.image)}" alt="使用者照片" loading="lazy">`;
 }
 
 // 留言區：先放每位回報者的回報（附照片縮圖），再放一般留言。
@@ -333,7 +318,7 @@ function renderComments(event, row) {
     return `<div class="c-row">
     <span class="avatar" aria-hidden="true">${initial(entry.person)}</span>
     <div class="c-main"><div class="c-head"><strong>${who(entry.person)}</strong><span class="meta">${timeLabel(entry.time)}</span>${index === 0 ? '<span class="c-tag first">首位回報</span>' : '<span class="c-tag">事件貢獻者</span>'}</div>
-      <p>${escapeHtml(index === 0 ? event.description : entry.note || (entry.photo ? "補上一張照片。" : "文字回報"))}</p></div>
+      <p>${escapeHtml(index === 0 ? event.description || "沒有填寫說明。" : entry.note || (entry.photo ? "補上一張照片。" : "文字回報"))}</p></div>
     <div class="c-side">${thumbFor(entry)}${extra.length ? `<span class="c-more">+${extra.length}</span>` : ""}</div></div>`;
   }).join("");
   const commentRows = event.comments.map(entry => `<div class="c-row ${entry.replyTo ? "reply" : ""}">
@@ -354,7 +339,7 @@ function renderComments(event, row) {
     </div>
     <div class="messages">${isChat ? reportRows + commentRows : suggestionRows || '<p class="muted pad">目前沒有建議。</p>'}</div>
     <details class="record"><summary>事件紀錄・可信度說明</summary>${observationList(event)}
-      <p class="muted">可信度 ${statusOf(event).level}${say("", "（模擬）")}：L0 待影像佐證、L1 單人影像、L2 多人觀察、L3 人工審核、L4 現地查證（L3、L4 尚未開放）。</p></details>
+      <p class="muted">可信度 ${statusOf(event).level}：L0 待影像佐證、L1 單人影像、L2 多人觀察、L3 人工審核、L4 現地查證（L3、L4 尚未開放）。</p></details>
     <form id="comment-form" class="comment-form">
       ${isChat && replyId ? `<div class="meta">回覆第 ${replyId} 則留言 ${btn("取消", "cancel-reply", "", "quiet small")}</div>` : ""}
       <label for="comment" class="visually-hidden">${isChat ? "發表留言" : "提出建議"}</label>
@@ -373,7 +358,7 @@ function renderEvent() {
   photoIndex = Math.max(0, Math.min(photoIndex, valid.length - 1));
   const row = valid[photoIndex];
   const experienced = event.experiences.includes(state.person);
-  const stackSrc = valid.slice(0, 3).map(item => item.image || window.PHOTOS.of(item.photo).src);
+  const stackSrc = valid.slice(0, 3).map(item => item.image);
   const where = `<a class="place-link" href="#map/${event.id}">${ICONS.pin}<span>${escapeHtml(event.place)}</span></a>`;
   return `<article class="event-detail ${eventFocus ? "focus" : ""}">
     <nav class="event-bar" aria-label="事件路徑"><a href="#forum" class="back" aria-label="回到今日論壇">‹</a><b>事件 ${event.id}</b>${btn(ICONS.share, "share", 'aria-label="分享事件連結"', "icon-act")}</nav>
@@ -381,7 +366,7 @@ function renderEvent() {
     <div class="mini-head"><div><h1 class="mini-title">${escapeHtml(event.title)}</h1>${where}</div>
       ${stackSrc.length ? `<span class="mini-stack" aria-hidden="true">${stackSrc.slice().reverse().map(src => `<img src="${escapeHtml(src)}" alt="">`).join("")}</span>` : ""}</div>
     <div class="event-top">
-    <div class="head-block"><h1>${escapeHtml(event.title)}</h1>${where} ${demoTag(event)}</div>
+    <div class="head-block"><h1>${escapeHtml(event.title)}</h1>${where}</div>
     ${row ? `<section class="gallery" aria-label="事件照片串" data-gallery>
       <div class="stack">${valid.slice(photoIndex + 1, photoIndex + 3).reverse().map((item, index, list) => `<div class="behind b${list.length - index}">${photoHtml(item)}</div>`).join("")}
         <div class="front">${photoHtml(row, "event-photo")}<span class="photo-time">${shortTime(row.time)} 拍攝</span><span class="photo-count">${photoIndex + 1}／${valid.length}</span></div></div>

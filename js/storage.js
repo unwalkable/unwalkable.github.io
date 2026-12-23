@@ -1,26 +1,19 @@
 'use strict';
 // 儲存層。網站其他程式只透過 Repository 的 open、read、write 存取資料。
 // 之後要接雲端資料庫，改寫這三個函式即可。
-const legacyKey='P03_MIAOLI-v0.5:state';
-const databaseName=SITE.demo?'P03-Miaoli':'RenRenYouLu-'+REGION.id;
+const databaseName='RenRenYouLu-'+REGION.id;
 let committed;
 let database;
-let migration='此裝置的 IndexedDB';
 function validateState(data){
-  if(!Array.isArray(data?.events)||!data.wallets?.A||!data.wallets?.B||
-    !['A','B'].includes(data.person)||!Number.isSafeInteger(data.nextId)||
+  if(!Array.isArray(data?.events)||!data.wallets?.A||data.person!=='A'||!Number.isSafeInteger(data.nextId)||
     !['forum','map','data'].includes(data.home))throw Error('format');
   const timestamp=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(value)&&Number.isFinite(P03.stamp(value));
-  const person=id=>id==='A'||id==='B'||id==='C';
+  const person=id=>id==='A';
   const count=n=>Number.isSafeInteger(n)&&n>=0;
   const list=items=>Array.isArray(items)&&items.every(x=>typeof x==='string');
-  if(!timestamp(data.time)||!['latest','popular','nearby'].includes(data.sort)||
-    (data.pendingReviews&&!Array.isArray(data.pendingReviews)))throw Error('format');
-  for(const pending of data.pendingReviews||[]){
-    if(!timestamp(pending.time)||!person(pending.person))throw Error('format');
-  }
-  for(const wallet of [data.wallets.A,data.wallets.B]){
-    if(!count(wallet.points)||!count(wallet.draws)||!list(wallet.boxes)||
+  if(!timestamp(data.time)||!['latest','popular','nearby'].includes(data.sort))throw Error('format');
+  for(const wallet of [data.wallets.A]){
+    if(!count(wallet.points)||!list(wallet.boxes)||
       !wallet.boxes.every(id=>['street','travel'].includes(id))||
       !wallet.items||!Object.values(wallet.items).every(count)||
       !wallet.days||!Object.values(wallet.days).every(d=>count(d.count)&&count(d.points)))throw Error('format');
@@ -29,11 +22,10 @@ function validateState(data){
   for(const event of data.events){
     if(ids.has(event.id)||typeof event.id!=='string'||Number(event.id.slice(1))>=data.nextId||
       !person(event.author)||!P03.districts.includes(event.district)||!timestamp(event.created)||typeof event.place!=='string'||
-      ![event.x,event.y,event.mapX,event.mapY].every(Number.isFinite)||
       !list(event.experiences)||!event.observations?.length)throw Error('format');
     ids.add(event.id);
-    if(event.coords&&(!Number.isFinite(event.coords.lat)||!Number.isFinite(event.coords.lon)||
-      Math.abs(event.coords.lat)>90||Math.abs(event.coords.lon)>180))throw Error('format');
+    if(!Number.isFinite(event.coords?.lat)||!Number.isFinite(event.coords?.lon)||
+      Math.abs(event.coords.lat)>90||Math.abs(event.coords.lon)>180)throw Error('format');
     for(const message of event.comments){
       if(!person(message.person)||!count(message.id)||!list(message.reactions)||
         (message.replyTo!=null&&!count(message.replyTo)))throw Error('format');
@@ -45,8 +37,7 @@ function validateState(data){
       !Array.isArray(event.experiences)||!event.suggestions)throw Error('format');
     for(const row of event.observations){
       if(!person(row.person)||!timestamp(row.time)||(row.acceptedAt&&!timestamp(row.acceptedAt))||
-        (row.photo&&!/^(p\d+|local-[a-f0-9-]+)$/.test(row.photo))||
-        (row.sampleMasks&&!Array.isArray(row.sampleMasks)))throw Error('format');
+        (row.photo&&(!/^local-[a-f0-9-]+$/.test(row.photo)||!row.image)))throw Error('format');
       if(row.image&&!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(row.image))throw Error('image');
     }
   }
@@ -64,11 +55,9 @@ const Repository={
     database.onversionchange=()=>database.close();
     committed=await this.read();
     if(committed!==undefined)return validateState(JSON.parse(committed));
-    const old=SITE.demo&&localStorage.getItem(legacyKey);
-    const value=old?validateState(JSON.parse(old)):P03.seed();
+    const value=P03.seed();
     await this.write(JSON.stringify(value));
     if(await this.read()!==committed)throw Error('verify');
-    if(old)migration='已移轉並讀回核對，原 localStorage 仍保留';
     return value;
   },
   read(){

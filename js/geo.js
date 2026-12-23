@@ -1,185 +1,187 @@
-'use strict';
-// 找出座標落在哪個鄉鎮市，不在範圍內就回傳空字串。
-function townAt({lat,lon}){
-  const {x,y}=projectTown(lat,lon);
-  const inside=shape=>shape.reduce((hit,[x1,y1],i)=>{
-    const [x2,y2]=shape[(i||shape.length)-1];
-    return (y1>y)!==(y2>y)&&x<(x2-x1)*(y-y1)/(y2-y1)+x1?!hit:hit;
-  },false);
-  return TOWNS.find(town=>inside(town.shape))?.name||'';
+"use strict";
+
+// 解開 regions/taiwan/towns.js 的界線，換成經緯度。
+const [COUNTIES, TOWNS] = (() => {
+  const { scale, origin, counties, towns, arcs } = window.TAIWAN;
+  const lines = arcs.split(";").map(text => {
+    const numbers = text.split(",").map(Number), points = [];
+    for (let i = 0, x = 0, y = 0; i < numbers.length; i += 2) {
+      x += numbers[i]; y += numbers[i + 1];
+      points.push([x * scale[0] + origin[0], y * scale[1] + origin[1]]);
+    }
+    return points;
+  });
+  const ring = list => list.flatMap((index, order) => {
+    const line = index < 0 ? [...lines[~index]].reverse() : lines[index];
+    return order ? line.slice(1) : line;
+  });
+  const shapes = polygons => polygons.map(polygon => polygon.map(ring));
+  const area = points => points.reduce((sum, [x, y], i) => {
+    const [x2, y2] = points[(i + 1) % points.length];
+    return sum + x * y2 - x2 * y;
+  }, 0) / 2;
+  // 最大那一塊的重心，用來放縣市名稱與點位
+  const middle = polygons => {
+    const points = polygons.map(polygon => polygon[0]).sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)))[0];
+    const [ox, oy] = points[0], size = area(points);
+    let lon = 0, lat = 0;
+    points.forEach(([x, y], i) => {
+      const [x2, y2] = points[(i + 1) % points.length];
+      const cross = (x - ox) * (y2 - oy) - (x2 - ox) * (y - oy);
+      lon += (x + x2 - 2 * ox) * cross; lat += (y + y2 - 2 * oy) * cross;
+    });
+    return { lon: ox + lon / (6 * size), lat: oy + lat / (6 * size) };
+  };
+  const box = polygons => {
+    const points = polygons.flatMap(polygon => polygon[0]);
+    const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  };
+  return [
+    counties.map(([name, list]) => { const polygons = shapes(list); return { name, polygons, ...middle(polygons) }; }),
+    towns.map(([county, town, list]) => { const polygons = shapes(list); return { name: county + town, county, town, polygons, box: box(polygons), ...middle(polygons) }; })
+  ];
+})();
+
+const countyOf = district => COUNTIES.find(county => district.startsWith(county.name))?.name || "";
+
+// 找出座標落在哪個鄉鎮市區。界線有簡化，岸邊差一點的位置算進 300 公尺內最近的一區；更遠就回傳空字串。
+function townAt({ lat, lon }) {
+  const inRing = points => points.reduce((hit, [x1, y1], i) => {
+    const [x2, y2] = points[(i || points.length) - 1];
+    return (y1 > lat) !== (y2 > lat) && lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1 ? !hit : hit;
+  }, false);
+  const pad = .004;
+  const near = TOWNS.filter(({ box }) => lon > box[0] - pad && lon < box[2] + pad && lat > box[1] - pad && lat < box[3] + pad);
+  const inside = near.find(town => town.polygons.some(([outer, ...holes]) => inRing(outer) && !holes.some(inRing)));
+  if (inside) return inside.name;
+  const kx = 111195 * Math.cos(lat * Math.PI / 180), ky = 111195;
+  let best = 300, name = "";
+  for (const town of near) for (const polygon of town.polygons) for (const points of polygon) {
+    for (let i = 1; i < points.length; i++) {
+      const ax = (points[i - 1][0] - lon) * kx, ay = (points[i - 1][1] - lat) * ky;
+      const dx = (points[i][0] - lon) * kx - ax, dy = (points[i][1] - lat) * ky - ay;
+      const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+      const distance = Math.hypot(ax + t * dx, ay + t * dy);
+      if (distance < best) { best = distance; name = town.name; }
+    }
+  }
+  return name;
 }
+
 const Geo = {
-  origin:REGION.center,position:null,request:0,message:'',
-  point(e){
-    if(e.coords)return e.coords;
-    const {lat,lon}=this.origin;
-    return {lat:lat+e.y/111195.0802335,lon:lon+e.x/(111195.0802335*Math.cos(lat*Math.PI/180))};
+  position: null, request: 0, message: "",
+  point: event => event.coords,
+  distance(a, b) {
+    const r = Math.PI / 180;
+    const h = Math.sin((a.lat - b.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((a.lon - b.lon) * r / 2) ** 2;
+    return 12742017.6 * Math.asin(Math.min(1, Math.sqrt(h)));
   },
-  distance(a,b){
-    const r=Math.PI/180;
-    const h=Math.sin((a.lat-b.lat)*r/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin((a.lon-b.lon)*r/2)**2;
-    return 12742017.6*Math.asin(Math.min(1,Math.sqrt(h)));
-  },
-  clear(){
+  clear() {
     this.request++;
-    this.position=Atlas.center=null;
-    this.message='';
+    this.position = null;
+    this.message = "";
   },
-  use(p){
-    if(currentView==="report" && draft?.busy)return;
+  use(point) {
+    if (currentView === "report" && draft?.busy) return;
     this.clear();
-    this.position=Atlas.center=p;
-    state.locationEnabled=true;
-    if(currentView==='report'&&draft){
-      const town=SITE.demo?draft.district:townAt(p);
-      if(!town){
-        this.position=null;
-        // 縣外的位置不可沿用前一次的座標。
-        draft.coords=null;
-        draft.live=false;
-        this.message='這個位置不在'+REGION.fullName+'，請在地圖上點選地點';
-        render();
-        $('#picker')?.setAttribute('open','');
-        return;
-      }
-      draft.district=town;
-      draft.coords=p;
-      draft.live=true;
-      draft.receivedAt=taipeiNow();
-      if(!draft.timeConfirmed)draft.time=draft.receivedAt;
+    const town = townAt(point);
+    if (!town) {
+      // 範圍外的位置不可沿用前一次的座標。
+      if (currentView === "report" && draft) { draft.coords = null; draft.showGeo = true; }
+      this.message = "這個位置不在" + REGION.fullName + "，請在地圖上點選地點";
+      return render();
+    }
+    this.position = point;
+    state.locationEnabled = true;
+    Atlas.show(point, Math.max(17, Atlas.map?.getZoom() || 0));
+    if (currentView === "report" && draft) {
+      draft.coords = point;
+      draft.district = town;
+      draft.error = "";
     }
     render();
   },
-  locate(){
-    if(currentView==="report" && draft?.busy)return;
-    const id=++this.request;
-    const fail=()=>{
-      if(id!==this.request)return;
-      this.message='定位失敗，請手動選點';
-      if(currentView==='report'&&draft)draft.showGeo=true;
-      if(currentView==='forum'&&!SITE.demo){render();return go('map');}
+  locate() {
+    if (currentView === "report" && draft?.busy) return;
+    const id = ++this.request;
+    const fail = () => {
+      if (id !== this.request) return;
+      this.message = "定位失敗，請在地圖上點選位置";
+      if (currentView === "report" && draft) draft.showGeo = true;
+      if (currentView === "forum") return go("map");
       render();
-      $('#picker')?.setAttribute('open','');
     };
-    if(!navigator.geolocation)return fail();
-    this.message='正在定位…';
+    if (!navigator.geolocation) return fail();
+    this.message = "正在定位…";
     render();
-    navigator.geolocation.getCurrentPosition(({coords:c})=>{
-      if(id===this.request)this.use({lat:c.latitude,lon:c.longitude,accuracy:c.accuracy});
-    },fail,{enableHighAccuracy:true,timeout:12000});
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      if (id === this.request) this.use({ lat: coords.latitude, lon: coords.longitude, accuracy: coords.accuracy });
+    }, fail, { enableHighAccuracy: true, timeout: 12000 });
   },
-  controls(){
-    const map=currentView==='map';
-    const ref=$(map?'.map-grid':currentView==='report'?'#geo-slot':'.location-panel')||(currentView==='forum'?$('.near-head'):null);
-    if(!ref||(currentView==='forum'&&!SITE.demo))return;
-    const p=this.position,focus=map&&eventById();
-    const c=Atlas.center||(focus&&this.point(focus))||p||this.origin;
-    const status=p?(p.accuracy!=null?'裝置定位 ±'+Math.round(p.accuracy)+' m':'手動選點')+' · '+p.lat.toFixed(6)+', '+p.lon.toFixed(6):'可用裝置定位，或在地圖上點選';
-    ref.insertAdjacentHTML(currentView==='report'?'afterbegin':'afterend',`<div class="panel geo">${map?'<h2>街道地圖</h2>':''}<button class="button primary" id="gps">裝置定位</button>
-      <span role="status" class="meta">${this.message||status}</span>
-      <details id="picker" ${map||currentView==='report'?'open':''}><summary>${map?'地圖與座標':'在地圖上選位置'}</summary>
-      <canvas width="900" height="600" id="atlas" aria-label="街道地圖，點選可設定位置"></canvas><p class="meta" id="legend"></p>
-      <button class="button" id="closer">放大</button> <button class="button" id="farther">縮小</button> <button class="button" id="here">回選點</button>
-      <details class="advanced"><summary>輸入座標或匯入道路檔</summary>
-      <div class="field-grid"><label>緯度<input id="lat" type="number" step="any" value="${c.lat.toFixed(7)}"></label>
-      <label>經度<input id="lon" type="number" step="any" value="${c.lon.toFixed(7)}"></label></div>
-      <button class="button" id="apply">套用座標</button>
-      <label>匯入有使用權的本機道路 GeoJSON（WGS84）<input id="roads" type="file" accept=".geojson,.json"></label></details></details></div>`);
-    const redraw=()=>{render();$('#picker').open=true};
-    $('#gps').onclick=()=>this.locate();
-    $('#apply').onclick=()=>{
-      const lat=$('#lat').valueAsNumber,lon=$('#lon').valueAsNumber;
-      if(!(Math.abs(lat)<=90&&Math.abs(lon)<=180))return alert('請填入有效經緯度');
-      this.use({lat,lon});
+  controls() {
+    const map = currentView === "map";
+    const slot = $(map ? ".map-grid" : "#geo-slot");
+    if (!slot || slot.hidden) return;
+    const point = this.position;
+    const status = point ? (point.accuracy != null ? "裝置定位 ±" + Math.round(point.accuracy) + " 公尺" : "手動選點") + " · " + townAt(point) : "可用裝置定位，或在地圖上點選";
+    const center = point || Atlas.center();
+    slot.insertAdjacentHTML(map ? "afterend" : "afterbegin", `<div class="panel geo">${map ? "<h2>街道地圖</h2>" : ""}
+      <button type="button" class="button primary" id="gps">裝置定位</button> <span role="status" class="meta">${this.message || status}</span>
+      <div id="atlas-slot"></div>
+      <details class="advanced"><summary>輸入座標</summary><div class="field-grid">
+        <label>緯度<input id="lat" type="number" step="any" value="${center.lat.toFixed(6)}"></label>
+        <label>經度<input id="lon" type="number" step="any" value="${center.lon.toFixed(6)}"></label></div>
+        <button type="button" class="button" id="apply">套用座標</button></details></div>`);
+    $("#gps").onclick = () => this.locate();
+    $("#apply").onclick = () => {
+      const lat = $("#lat").valueAsNumber, lon = $("#lon").valueAsNumber;
+      if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return alert("請填入有效經緯度");
+      this.use({ lat, lon });
     };
-    $('#closer').onclick=()=>{Atlas.span=Math.max(50,Atlas.span/2);redraw()};
-    $('#farther').onclick=()=>{Atlas.span=Math.min(100000,Atlas.span*2);redraw()};
-    $('#here').onclick=()=>{Atlas.center=p||this.origin;redraw()};
-    $('#roads').onchange=async e=>{
-      const file=e.target.files[0];
-      if(!file)return;
-      try{
-        if(file.size>10000000)throw Error();
-        const lines=JSON.parse(await file.text()).features.flatMap(({geometry:g})=>g?.type==='LineString'?[g.coordinates]:g?.type==='MultiLineString'?g.coordinates:[]);
-        if(!lines.length||!lines.every(line=>line.length>1&&line.every(([x,y])=>Number.isFinite(x)&&Number.isFinite(y)&&Math.abs(x)<=180&&Math.abs(y)<=90)))throw Error();
-        Atlas.roads=lines;
-        const [lon,lat]=lines[0][0];
-        Atlas.center={lat,lon};
-        redraw();
-      }catch{alert('請使用 10 MB 內的道路線段 FeatureCollection')}
-    };
-    Atlas.draw(c,map?filterEvents():[]);
+    Atlas.mount($("#atlas-slot"), map ? filterEvents() : []);
   }
 };
-const Atlas={
-  span:400,center:null,roads:[],
-  draw(c,events){
-    const canvas=$('#atlas'),ctx=canvas.getContext('2d');
-    const sy=111195*900/this.span,sx=sy*Math.max(.001,Math.cos(c.lat*Math.PI/180));
-    const xy=({lon,lat})=>[450+(lon-c.lon)*sx,300-(lat-c.lat)*sy];
-    ctx.fillStyle='#e8efe4';ctx.fillRect(0,0,900,600);
-    const line=(points,width,color,dash=[])=>{
-      ctx.beginPath();
-      for(const point of points)ctx.lineTo(...xy(point));
-      ctx.setLineDash(dash);ctx.lineWidth=width;ctx.strokeStyle=color;ctx.stroke();ctx.setLineDash([]);
-    };
-    ctx.lineCap=ctx.lineJoin='round';
-    const zoom=Math.max(.5,Math.min(2,400/this.span));
-    const size={p:26,s:24,t:20,r:13,x:4};
-    const near=ROADS.find(area=>c.lon>area.lon-.004&&c.lon<area.lon+.013&&c.lat>area.lat-.004&&c.lat<area.lat+.011);
-    const roads=[...(near?.lines||[]),...this.roads.map(points=>({kind:'r',name:'',points:points.map(([lon,lat])=>({lon,lat}))}))];
-    if(!roads.length){
-      ctx.strokeStyle='#cad9cd';ctx.lineWidth=1;
-      for(let i=0;i<=900;i+=100){
-        ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i,600);ctx.moveTo(0,i);ctx.lineTo(900,i);ctx.stroke();
-      }
+
+// 街道地圖（Leaflet＋OpenStreetMap）。畫面重畫時沿用同一張地圖，才不會每次重新載入。
+const Atlas = {
+  map: null, marks: null, view: null,
+  center() {
+    const center = this.map?.getCenter();
+    return center ? { lat: center.lat, lon: center.lng } : this.view?.point || REGION.center;
+  },
+  show(point, zoom = 17) {
+    this.view = { point, zoom };
+    this.map?.setView([point.lat, point.lon], zoom, { animate: false });
+  },
+  mount(slot, events) {
+    if (!this.map) {
+      this.box = document.createElement("div");
+      this.box.id = "atlas";
+      this.box.setAttribute("aria-label", "街道地圖，點選可設定位置");
+      slot.append(this.box);
+      const start = this.view || { point: REGION.center, zoom: REGION.zoom };
+      this.map = L.map(this.box, { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false })
+        .setView([start.point.lat, start.point.lon], start.zoom);
+      this.map.attributionControl.setPrefix("");
+      this.tiles = L.tileLayer(SITE.tiles, {
+        maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin",
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 貢獻者</a>'
+      }).addTo(this.map);
+      this.marks = L.layerGroup().addTo(this.map);
+      this.map.on("click", ({ latlng }) => Geo.use({ lat: latlng.lat, lon: latlng.wrap().lng }));
+    } else {
+      slot.append(this.box);
+      this.map.invalidateSize({ animate: false });
     }
-    for(const road of roads)if(road.kind!=='x')line(road.points,size[road.kind]*zoom+4,'#c3cfc2');
-    for(const road of roads)if(road.kind!=='x')line(road.points,size[road.kind]*zoom,road.kind==='p'?'#f6d79a':road.kind==='r'?'#ffffff':'#fdf0c6');
-    for(const road of roads)if(road.kind==='x'){line(road.points,5,'#78857d');line(road.points,2.5,'#f4f7f2',[9,9])}
-    const named=new Set(),taken=events.map(e=>xy(Geo.point(e)));
-    ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='600 21px "Noto Sans TC","Microsoft JhengHei",sans-serif';
-    for(const kind of ['p','s','t','r'])for(const road of roads){
-      if(road.kind!==kind||!road.name||named.has(road.name)||(kind==='r'&&this.span>500))continue;
-      let best=null;
-      const at=road.points.map(xy);
-      for(let i=1;i<at.length;i++){
-        const [x1,y1]=at[i-1],[x2,y2]=at[i],x=(x1+x2)/2,y=(y1+y2)/2,length=Math.hypot(x2-x1,y2-y1);
-        if(x>60&&x<840&&y>40&&y<560&&length>(best?.length||road.name.length*17))best={x,y,length,turn:Math.atan2(y2-y1,x2-x1)};
-      }
-      if(!best||taken.some(([x,y])=>Math.hypot(x-best.x,y-best.y)<75))continue;
-      named.add(road.name);taken.push([best.x,best.y]);
-      let turn=best.turn;
-      if(turn>Math.PI/2)turn-=Math.PI;if(turn<=-Math.PI/2)turn+=Math.PI;
-      const draw=(text,x,y)=>{ctx.lineWidth=5;ctx.strokeStyle='#fffdf4';ctx.strokeText(text,x,y);ctx.fillStyle='#42564b';ctx.fillText(text,x,y)};
-      ctx.save();ctx.translate(best.x,best.y);
-      if(Math.abs(turn)>1.05){[...road.name].forEach((letter,i)=>draw(letter,0,(i-(road.name.length-1)/2)*22))}
-      else{ctx.rotate(turn);draw(road.name,0,0)}
-      ctx.restore();
+    this.marks.clearLayers();
+    for (const event of events) {
+      L.marker([event.coords.lat, event.coords.lon], {
+        title: event.title, alt: event.title,
+        icon: L.divIcon({ className: "atlas-pin" + (P03.photos(event).length ? "" : " pending"), iconSize: [26, 26] })
+      }).on("click", () => go("event", event.id)).addTo(this.marks);
     }
-    ctx.textAlign='left';ctx.textBaseline='alphabetic';
-    if(near){
-      ctx.font='17px sans-serif';const note='© OpenStreetMap 貢獻者';const width=ctx.measureText(note).width;
-      ctx.fillStyle='#ffffffdd';ctx.fillRect(900-width-18,572,width+18,28);ctx.fillStyle='#42564b';ctx.fillText(note,900-width-9,592);
-    }
-    const markers=events.map(e=>({e,at:xy(Geo.point(e))}));
-    ctx.font='bold 25px sans-serif';
-    for(const {e,at:[x,y]} of markers){
-      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y,17,0,Math.PI*2);ctx.fill();
-      ctx.fillStyle=P03.photos(e).length?'#175840':'#96521e';
-      ctx.beginPath();ctx.arc(x,y,13,0,Math.PI*2);ctx.fill();
-      ctx.lineWidth=6;ctx.strokeStyle='#fff';ctx.strokeText(e.id,x+20,y-12);ctx.fillText(e.id,x+20,y-12);
-    }
-    if(Geo.position){
-      ctx.lineWidth=6;ctx.strokeStyle='#2165c6';ctx.beginPath();ctx.arc(...xy(Geo.position),19,0,Math.PI*2);ctx.stroke();
-    }
-    $('#legend').textContent=(near?near.label:'此處沒有內建道路資料，可輸入座標或匯入道路檔')+' · 北方朝上 · 圖寬 '+this.span+' 公尺 · 藍圈是你的位置，點圓點看貼文。';
-    canvas.onclick=e=>{
-      const x=e.offsetX*900/canvas.clientWidth,y=e.offsetY*600/canvas.clientHeight;
-      const hit=markers.find(m=>Math.hypot(m.at[0]-x,m.at[1]-y)<18);
-      if(hit)return go('event',hit.e.id);
-      const lat=c.lat+(300-y)/sy,lon=c.lon+(x-450)/sx;
-      if(Math.abs(lat)<=90&&Math.abs(lon)<=180)Geo.use({lat,lon});
-    };
+    if (Geo.position) L.circleMarker([Geo.position.lat, Geo.position.lon],
+      { radius: 9, color: "#fff", weight: 3, fillColor: "#2165c6", fillOpacity: 1, interactive: false }).addTo(this.marks);
   }
 };

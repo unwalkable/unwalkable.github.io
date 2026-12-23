@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
-  <title>人人有路｜苗栗行人空間全民監督平台</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://tile.openstreetmap.org; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
+  <title>人人有路｜行人空間全民監督平台</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="styles.css">
-  <meta name="description" content="記下苗栗行人走不過去的地方，把同一地點的照片與討論集中成一則事件。">
-  <meta property="og:title" content="人人有路｜苗栗行人空間全民監督平台">
-  <meta property="og:description" content="記下苗栗行人走不過去的地方，把同一地點的照片與討論集中成一則事件。">
+  <meta name="description" content="記下臺灣各地行人走不過去的地方，把同一地點的照片與討論集中成一則事件。">
+  <meta property="og:title" content="人人有路｜行人空間全民監督平台">
+  <meta property="og:description" content="記下臺灣各地行人走不過去的地方，把同一地點的照片與討論集中成一則事件。">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="zh_TW">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
@@ -18,12 +19,10 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <!-- 1. 網站設定 -->
   <script defer src="config.js"></script>
-  <!-- 2. 地區資料。換縣市時，改這五行的資料夾名稱 -->
-  <script defer src="regions/miaoli/region.js"></script>
-  <script defer src="regions/miaoli/towns.js"></script>
-  <script defer src="regions/miaoli/roads.js"></script>
-  <script defer src="regions/miaoli/photos.js"></script>
-  <script defer src="regions/miaoli/events.js"></script>
+  <!-- 2. 地區資料與地圖套件 -->
+  <script defer src="regions/taiwan/region.js"></script>
+  <script defer src="regions/taiwan/towns.js"></script>
+  <script defer src="vendor/leaflet/leaflet.js"></script>
   <!-- 3. 程式，順序不可調換 -->
   <script defer src="js/geo.js"></script>
   <script defer src="js/model.js"></script>
@@ -44,7 +43,7 @@
       <button id="open-drawer" class="icon-button" type="button" aria-label="開啟選單" aria-haspopup="dialog"></button>
       <a class="brand" href="#forum" aria-label="人人有路，回到今日論壇">
         <span class="brand-logo" aria-hidden="true"><i></i><i></i></span>
-        <span class="brand-text"><strong>人人有路</strong><small>苗栗行人空間全民監督平台</small></span>
+        <span class="brand-text"><strong>人人有路</strong><small>行人空間全民監督平台</small></span>
       </a>
       <button id="toggle-view" class="view-toggle" type="button" aria-label="切換至地圖"><svg class="toggle-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></svg><span class="toggle-text">地圖</span></button>
       <button id="open-notices" class="icon-button" type="button" aria-label="通知" aria-haspopup="dialog"></button>

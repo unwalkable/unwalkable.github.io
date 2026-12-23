@@ -33,10 +33,9 @@ function dataPanel(){
     <p class="meta">資料只存在這個瀏覽器。清除瀏覽器資料、換手機或空間不足，都可能讓回報消失，建議偶爾備份。密碼忘記就無法還原。</p>
     <label>備份密碼（至少 12 字元）<input type="password" id="passphrase" autocomplete="off"></label>
     <button class="button primary" data-store="export">匯出加密備份</button>
-    ${say("", '<button class="button" data-store="old">另存舊版 localStorage 加密檔</button>')}
     <label>還原檔案（上限 128 MiB）<input type="file" id="restore-file" accept=".p03"></label>
     <button class="button" data-store="restore">檢查並還原</button>
-    <button class="button danger" data-store="clear">${say("清除我的所有資料", "清除本版資料並重設示範")}</button>
+    <button class="button danger" data-store="clear">清除我的所有資料</button>
     <p role="status" id="store-message"></p>
   </section>`;
 }
@@ -54,21 +53,21 @@ document.addEventListener('click',async event=>{
     if(action==='clear'||action==='restore'){
       const clear=action==='clear';
       const data=clear?P03.seed():await Backup.unpack(file,password);
-      const question=clear?say('清除這台裝置上的所有回報、留言和收藏？清除後無法復原。','清除本版所有個人資料並重設示範？舊版 localStorage 會保留。'):
-        `以備份的 ${data.events.length} 件事件、照片、留言及錢包覆蓋本版全部資料？`;
+      const question=clear?'清除這台裝置上的所有回報、留言和收藏？清除後無法復原。':
+        `用備份的 ${data.events.length} 件事件、照片、留言和收藏，覆蓋這台裝置上的全部資料？`;
       if(!await ask(question)){status.textContent='已取消';return}
       if(before!==committed)throw Error('changed');
       await Repository.write(JSON.stringify(data));
       location.reload();
       return;
     }
-    const text=action==='old'?localStorage.getItem(legacyKey):await Repository.read();
+    const text=await Repository.read();
     if(!text){status.textContent='找不到可以備份的資料。';return}
     const blob=await Backup.pack(text,password);
     if(blob.size>134217728)throw Error('size');
     const link=document.createElement('a');
     link.href=URL.createObjectURL(blob);
-    link.download=SITE.name+'-'+say('備份',action)+'-'+Date.now()+'.p03';
+    link.download=SITE.name+'-'+'備份'+'-'+Date.now()+'.p03';
     link.click();
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     status.textContent='已建立加密檔，請確認下載完成。';
